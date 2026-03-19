@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections;
 using System.Reflection;
 using FMOD.Studio;
 using Microsoft.Xna.Framework;
@@ -43,12 +44,14 @@ public class MenuTweaksModule : EverestModule {
     private static readonly FieldInfo BufferField = typeof(MountainModel).GetField("buffer", BindingFlags.Instance | BindingFlags.NonPublic);
     private static readonly FieldInfo BlurAField = typeof(MountainModel).GetField("blurA", BindingFlags.Instance | BindingFlags.NonPublic);
     private static readonly FieldInfo BlurBField = typeof(MountainModel).GetField("blurB", BindingFlags.Instance | BindingFlags.NonPublic);
-
     private static MountainModel frozenCameraModel;
     private static bool hasFrozenCameraState;
     private static Vector3 frozenCameraPosition;
     private static Vector3 frozenCameraTarget;
     private static Quaternion frozenCameraRotation;
+    private static bool renderingSupersampledMountainPass;
+    private static int supersampledPassBaseWidth;
+    private static int supersampledPassBaseHeight;
 
     public MenuTweaksModule() {
         Instance = this;
@@ -65,9 +68,11 @@ public class MenuTweaksModule : EverestModule {
         On.Celeste.OuiMainMenu.Update += OnOuiMainMenuUpdate;
         On.Celeste.Settings.Reload += OnSettingsReload;
         IL.Celeste.MountainModel.ResetRenderTargets += ILPatchMountainResetRenderTargets;
+        IL.Celeste.MountainModel.BeforeRender += ILPatchMountainBeforeRenderFadeRect;
         On.Celeste.MountainModel.BeforeRender += OnMountainModelBeforeRender;
         On.Celeste.MountainModel.Render += OnMountainModelRender;
         On.Celeste.MountainModel.Update += OnMountainModelUpdate;
+        On.Celeste.ScreenWipe.DrawPrimitives += OnScreenWipeDrawPrimitives;
     }
 
     public override void Unload() {
@@ -78,8 +83,11 @@ public class MenuTweaksModule : EverestModule {
         On.Celeste.MountainModel.Update -= OnMountainModelUpdate;
         On.Celeste.MountainModel.Render -= OnMountainModelRender;
         On.Celeste.MountainModel.BeforeRender -= OnMountainModelBeforeRender;
+        IL.Celeste.MountainModel.BeforeRender -= ILPatchMountainBeforeRenderFadeRect;
         IL.Celeste.MountainModel.ResetRenderTargets -= ILPatchMountainResetRenderTargets;
+        On.Celeste.ScreenWipe.DrawPrimitives -= OnScreenWipeDrawPrimitives;
         ClearFrozenCameraState();
+        ClearSupersampledMountainPassState();
     }
 
     public override void CreateModMenuSection(TextMenu menu, bool inGame, EventInstance snapshot) {
@@ -552,6 +560,26 @@ public class MenuTweaksModule : EverestModule {
         Logger.Info(nameof(MenuTweaksModule), message);
     }
 
+    private static void LogTransitionDebug(string point, object source = null, string extra = null) {
+        if (!DebugLoggingEnabled) {
+            return;
+        }
+
+        string sceneName = Engine.Scene?.GetType().Name ?? "<null>";
+        string currentOui = "<none>";
+        if (Engine.Scene is Overworld overworld) {
+            currentOui = overworld.Current?.GetType().Name ?? "<null>";
+        }
+
+        GraphicsDevice graphics = Engine.Graphics?.GraphicsDevice;
+        string viewport = graphics == null ? "<null>" : $"{graphics.Viewport.Width}x{graphics.Viewport.Height}";
+        string engineView = $"{Engine.ViewWidth}x{Engine.ViewHeight}";
+        string sourceName = source?.GetType().Name ?? "<null>";
+
+        DebugLog(
+            $"TransitionDebug {point}: source={sourceName}, scene={sceneName}, currentOui={currentOui}, viewport={viewport}, engineView={engineView}, supersampledPass={renderingSupersampledMountainPass}, passBase={supersampledPassBaseWidth}x{supersampledPassBaseHeight}{(string.IsNullOrEmpty(extra) ? string.Empty : ", " + extra)}");
+    }
+
     private static bool IsTargetButton(OuiMainMenu menu, MenuButton button) {
         if (button == null) {
             return false;
@@ -769,6 +797,30 @@ public class MenuTweaksModule : EverestModule {
         }
     }
 
+    private static void ILPatchMountainBeforeRenderFadeRect(ILContext il) {
+        ILCursor cursor = new(il);
+        bool patchedAny = false;
+
+        while (cursor.TryGotoNext(MoveType.Before, i => i.MatchLdcR4(1940f))) {
+            cursor.Next.OpCode = OpCodes.Call;
+            cursor.Next.Operand = il.Import(typeof(MenuTweaksModule).GetMethod(nameof(GetMountainFadeRectWidth), BindingFlags.NonPublic | BindingFlags.Static));
+            patchedAny = true;
+            cursor.Index++;
+        }
+
+        cursor.Index = 0;
+        while (cursor.TryGotoNext(MoveType.Before, i => i.MatchLdcR4(1100f))) {
+            cursor.Next.OpCode = OpCodes.Call;
+            cursor.Next.Operand = il.Import(typeof(MenuTweaksModule).GetMethod(nameof(GetMountainFadeRectHeight), BindingFlags.NonPublic | BindingFlags.Static));
+            patchedAny = true;
+            cursor.Index++;
+        }
+
+        if (!patchedAny) {
+            Logger.Warn(nameof(MenuTweaksModule), "Failed to patch MountainModel.BeforeRender fade rect constants.");
+        }
+    }
+
     private static int GetMountainWidthCap() {
         return ShouldSupersampleMountain(Engine.Scene) ? int.MaxValue : 1920;
     }
@@ -777,7 +829,21 @@ public class MenuTweaksModule : EverestModule {
         return ShouldSupersampleMountain(Engine.Scene) ? int.MaxValue : 1080;
     }
 
+    private static float GetMountainFadeRectWidth() {
+        GraphicsDevice graphics = Engine.Graphics?.GraphicsDevice;
+        int width = graphics?.Viewport.Width > 0 ? graphics.Viewport.Width : Engine.ViewWidth;
+        return Math.Max(width, 1920) + 20f;
+    }
+
+    private static float GetMountainFadeRectHeight() {
+        GraphicsDevice graphics = Engine.Graphics?.GraphicsDevice;
+        int height = graphics?.Viewport.Height > 0 ? graphics.Viewport.Height : Engine.ViewHeight;
+        return Math.Max(height, 1080) + 20f;
+    }
+
     private static void OnMountainModelRender(On.Celeste.MountainModel.orig_Render orig, MountainModel self) {
+        VirtualRenderTarget debugBuffer = BufferField?.GetValue(self) as VirtualRenderTarget;
+        LogTransitionDebug("MountainModel.Render.begin", self, $"buffer={(debugBuffer == null ? "<null>" : $"{debugBuffer.Width}x{debugBuffer.Height}")}");
         if (!ShouldSupersampleMountain(Engine.Scene)) {
             orig(self);
             return;
@@ -794,15 +860,15 @@ public class MenuTweaksModule : EverestModule {
         RenderTarget2D blurA = blurAVrt;
         RenderTarget2D blurB = blurBVrt;
 
-        int outputWidth = Engine.ViewWidth;
-        int outputHeight = Engine.ViewHeight;
+        GraphicsDevice graphics = Engine.Graphics.GraphicsDevice;
+        int outputWidth = graphics.Viewport.Width > 0 ? graphics.Viewport.Width : Engine.ViewWidth;
+        int outputHeight = graphics.Viewport.Height > 0 ? graphics.Viewport.Height : Engine.ViewHeight;
 
         Texture2D currentTexture = buffer;
         int currentWidth = buffer.Width;
         int currentHeight = buffer.Height;
         bool renderToBlurA = true;
 
-        GraphicsDevice graphics = Engine.Graphics.GraphicsDevice;
         RenderTargetBinding[] previousTargets = graphics.GetRenderTargets();
         Viewport previousViewport = graphics.Viewport;
 
@@ -925,6 +991,7 @@ public class MenuTweaksModule : EverestModule {
     }
 
     private static void OnMountainModelBeforeRender(On.Celeste.MountainModel.orig_BeforeRender orig, MountainModel self, Scene scene) {
+        LogTransitionDebug("MountainModel.BeforeRender.begin", self);
         if (!ShouldSupersampleMountain(scene)) {
             orig(self, scene);
             return;
@@ -934,24 +1001,62 @@ public class MenuTweaksModule : EverestModule {
         int previousViewHeight = Engine.ViewHeight;
         Viewport previousViewport = Engine.Viewport;
         Matrix previousScreenMatrix = Engine.ScreenMatrix;
+        int baseWidth = previousViewport.Width > 0 ? previousViewport.Width : previousViewWidth;
+        int baseHeight = previousViewport.Height > 0 ? previousViewport.Height : previousViewHeight;
 
         float scale = GetSelectedScale();
-        int targetWidth = Math.Max(previousViewWidth, (int) Math.Round(previousViewWidth * scale));
-        int targetHeight = Math.Max(previousViewHeight, (int) Math.Round(previousViewHeight * scale));
+        int targetWidth = Math.Max(baseWidth, (int) Math.Round(baseWidth * scale));
+        int targetHeight = Math.Max(baseHeight, (int) Math.Round(baseHeight * scale));
 
+        renderingSupersampledMountainPass = true;
+        supersampledPassBaseWidth = baseWidth;
+        supersampledPassBaseHeight = baseHeight;
         Engine.SetViewWidth(targetWidth);
         Engine.SetViewHeight(targetHeight);
         Engine.SetViewport(new Viewport(0, 0, targetWidth, targetHeight));
-        Engine.ScreenMatrix = Matrix.CreateScale((float) targetWidth / previousViewWidth);
+        Engine.ScreenMatrix = Matrix.CreateScale((float) targetWidth / baseWidth, (float) targetHeight / baseHeight, 1f);
 
         try {
             orig(self, scene);
         } finally {
+            LogTransitionDebug("MountainModel.BeforeRender.end", self, $"restoringViewport={previousViewport.Width}x{previousViewport.Height}");
+            ClearSupersampledMountainPassState();
             Engine.SetViewWidth(previousViewWidth);
             Engine.SetViewHeight(previousViewHeight);
             Engine.SetViewport(previousViewport);
             Engine.ScreenMatrix = previousScreenMatrix;
         }
+    }
+
+    private static void OnScreenWipeDrawPrimitives(On.Celeste.ScreenWipe.orig_DrawPrimitives orig, VertexPositionColor[] vertices) {
+        LogTransitionDebug("ScreenWipe.DrawPrimitives", null, $"vertices={(vertices == null ? 0 : vertices.Length)}");
+        if (!renderingSupersampledMountainPass ||
+            vertices == null ||
+            vertices.Length == 0 ||
+            supersampledPassBaseWidth <= 0 ||
+            supersampledPassBaseHeight <= 0) {
+            orig(vertices);
+            return;
+        }
+
+        float scaleX = (float) Engine.ViewWidth / supersampledPassBaseWidth;
+        float scaleY = (float) Engine.ViewHeight / supersampledPassBaseHeight;
+
+        if (Math.Abs(scaleX - 1f) < 0.0001f && Math.Abs(scaleY - 1f) < 0.0001f) {
+            orig(vertices);
+            return;
+        }
+
+        VertexPositionColor[] scaledVertices = new VertexPositionColor[vertices.Length];
+        for (int i = 0; i < vertices.Length; i++) {
+            VertexPositionColor vertex = vertices[i];
+            Vector3 position = vertex.Position;
+            position.X *= scaleX;
+            position.Y *= scaleY;
+            scaledVertices[i] = new VertexPositionColor(position, vertex.Color);
+        }
+
+        orig(scaledVertices);
     }
 
     private static bool ShouldSupersampleMountain(Scene scene) {
@@ -991,6 +1096,12 @@ public class MenuTweaksModule : EverestModule {
     private static void ClearFrozenCameraState() {
         frozenCameraModel = null;
         hasFrozenCameraState = false;
+    }
+
+    private static void ClearSupersampledMountainPassState() {
+        renderingSupersampledMountainPass = false;
+        supersampledPassBaseWidth = 0;
+        supersampledPassBaseHeight = 0;
     }
 
     private static string GetLanguageToken() {
