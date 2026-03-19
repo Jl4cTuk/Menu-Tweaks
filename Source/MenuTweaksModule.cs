@@ -161,13 +161,6 @@ public class MenuTweaksModule : EverestModule {
             .Change(value => {
                 Settings.EnableMainMenuSupersampling = value;
             }));
-        mountainSubMenu.Add(new TextMenu.OnOff(Dialog.Clean("MenuTweaks_Setting_StopMainMenuCameraRotation"), Settings.StopMainMenuCameraRotation)
-            .Change(value => {
-                Settings.StopMainMenuCameraRotation = value;
-                if (!value) {
-                    ClearFrozenCameraState();
-                }
-            }));
         mountainSubMenu.Add(new TextMenu.Slider(
             Dialog.Clean("MenuTweaks_Setting_MainMenuSupersamplingScale"),
             index => Dialog.Clean($"MenuTweaks_Scale_{index + 1}"),
@@ -181,10 +174,10 @@ public class MenuTweaksModule : EverestModule {
             Dialog.Clean("MenuTweaks_Setting_FilterMode"),
             index => Dialog.Clean($"MenuTweaks_Filter_{index + 1}"),
             0,
-            2,
-            ClampFilterIndex((int) Settings.FilterMode))
+            1,
+            GetFilterSliderIndex(Settings.FilterMode))
             .Change(index => {
-                Settings.FilterMode = (MenuTweaksFilterMode) ClampFilterIndex(index);
+                Settings.FilterMode = GetFilterModeFromSliderIndex(index);
             }));
         mountainSubMenu.Add(new TextMenu.Slider(
             Dialog.Clean("MenuTweaks_Setting_AnisotropicLevel"),
@@ -957,7 +950,6 @@ public class MenuTweaksModule : EverestModule {
         }
 
         return Settings.FilterMode switch {
-            MenuTweaksFilterMode.Point => SamplerState.PointClamp,
             MenuTweaksFilterMode.Anisotropic => GetAnisotropicSampler(),
             _ => SamplerState.LinearClamp
         };
@@ -1064,7 +1056,7 @@ public class MenuTweaksModule : EverestModule {
     }
 
     private static bool ShouldFreezeCamera(Scene scene) {
-        return Settings.StopMainMenuCameraRotation && scene is Overworld;
+        return false;
     }
 
     private static float GetSelectedScale() {
@@ -1075,8 +1067,12 @@ public class MenuTweaksModule : EverestModule {
         return Math.Clamp(value, 0, SupersamplingScales.Length - 1);
     }
 
-    private static int ClampFilterIndex(int value) {
-        return Math.Clamp(value, 0, 2);
+    private static int GetFilterSliderIndex(MenuTweaksFilterMode value) {
+        return value == MenuTweaksFilterMode.Anisotropic ? 1 : 0;
+    }
+
+    private static MenuTweaksFilterMode GetFilterModeFromSliderIndex(int value) {
+        return value == 1 ? MenuTweaksFilterMode.Anisotropic : MenuTweaksFilterMode.Linear;
     }
 
     private static int ClampAnisotropicIndex(int value) {

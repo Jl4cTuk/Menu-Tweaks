@@ -31,7 +31,6 @@ MenuTweaks_HotkeyConfig_RemapPrompt= Press a key for
 # Mountain rendering
 MenuTweaks_Setting_MountainRendering= Mountain Rendering
 MenuTweaks_Setting_EnableMainMenuSupersampling= Enable Main Menu Supersampling
-MenuTweaks_Setting_StopMainMenuCameraRotation= Stop Main Menu Camera Rotation
 MenuTweaks_Setting_MainMenuSupersamplingScale= Supersampling Scale
 MenuTweaks_Setting_FilterMode= Filter Mode
 MenuTweaks_Setting_AnisotropicLevel= Anisotropic Level
@@ -41,8 +40,7 @@ MenuTweaks_Scale_3= 2.00x
 MenuTweaks_Scale_4= 4.00x
 MenuTweaks_Scale_5= 8.00x
 MenuTweaks_Filter_1= Linear
-MenuTweaks_Filter_2= Point
-MenuTweaks_Filter_3= Anisotropic
+MenuTweaks_Filter_2= Anisotropic
 MenuTweaks_Anisotropic_1= x4
 MenuTweaks_Anisotropic_2= x8
 MenuTweaks_Anisotropic_3= x16
