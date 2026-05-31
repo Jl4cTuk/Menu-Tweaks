@@ -140,6 +140,14 @@ public class MenuTweaksModule : EverestModule {
             Engine.Scene.Add(hotkeyConfigUi);
             Engine.Scene.OnEndOfFrame += () => Engine.Scene.Entities.UpdateLists();
         });
+        TextMenu.Item globalBindingsButton = new TextMenu.Button(Dialog.Clean("MenuTweaks_Setting_GlobalBindings")).Pressed(() => {
+            menu.Focused = false;
+            MenuTweaksGlobalBindingsUi globalBindingsUi = new() {
+                OnClose = () => menu.Focused = true
+            };
+            Engine.Scene.Add(globalBindingsUi);
+            Engine.Scene.OnEndOfFrame += () => Engine.Scene.Entities.UpdateLists();
+        });
 
         TextMenu.Item enabledToggle = new TextMenu.OnOff(Dialog.Clean("MenuTweaks_Setting_Enabled"), Settings.Enabled).Change(value => {
             Settings.Enabled = value;
@@ -154,6 +162,7 @@ public class MenuTweaksModule : EverestModule {
         menu.Add(menuItemsSubMenu);
         hotkeyConfigButton.Visible = Settings.Enabled;
         menu.Add(hotkeyConfigButton);
+        menu.Add(globalBindingsButton);
 
         EaseInSubMenu mountainSubMenu = new EaseInSubMenu(Dialog.Clean("MenuTweaks_Setting_MountainRendering"), false);
         mountainSubMenu.FadeVisible = true;

@@ -11,6 +11,7 @@ MenuTweaks_Setting_HideCredits= Hide Credits
 MenuTweaks_Setting_HideExit= Hide Exit
 MenuTweaks_Setting_HideButtonTips= Hide Button Tips
 MenuTweaks_Setting_HotkeyConfig= Hotkey Config
+MenuTweaks_Setting_GlobalBindings= Global Keyboard Bindings (Read-Only)
 MenuTweaks_Setting_HotkeyClimb= Climb
 MenuTweaks_Setting_HotkeyPico8= PICO-8
 MenuTweaks_Setting_HotkeyOptions= Options
@@ -27,6 +28,11 @@ MenuTweaks_HotkeyConfig_Reset= Reset to Defaults
 MenuTweaks_HotkeyConfig_RemapHint= Assigning a key will replace the current binding
 MenuTweaks_HotkeyConfig_RemapCancel= Press ESC to cancel
 MenuTweaks_HotkeyConfig_RemapPrompt= Press a key for
+
+# Global bindings UI
+MenuTweaks_GlobalBindings_Title= Global Keyboard Bindings
+MenuTweaks_GlobalBindings_Count= ((count)) standard Everest bindings found
+MenuTweaks_GlobalBindings_Empty= No standard Everest bindings found
 
 # Mountain rendering
 MenuTweaks_Setting_MountainRendering= Mountain Rendering
